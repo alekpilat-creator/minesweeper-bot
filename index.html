@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Minesweeper Bot</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body { margin:0; background:linear-gradient(135deg, #1e3c72, #2a5298); color:#fff; font-family:system-ui,-apple-system,sans-serif; min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; overflow:hidden; touch-action:manipulation; }
+    h1 { font-size:2.5em; margin:10px; text-shadow:0 0 20px #00d4ff; animation:pulse 2s infinite; }
+    @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.7; } }
+    .info { font-size:1.2em; margin:10px; }
+    .flags { font-size:1.5em; margin:10px; }
+    .grid { display:grid; gap:2px; background:#333; padding:10px; border-radius:15px; box-shadow:0 20px 40px rgba(0,0,0,0.5); margin:10px auto; touch-action:none; }
+    .cell { width:35px; height:35px; background:#bbb; border-radius:5px; display:flex; align-items:center; justify-content:center; font-size:1.4em; font-weight:bold; cursor:pointer; user-select:none; transition:all 0.2s; box-shadow:inset 0 2px 4px rgba(0,0,0,0.2); position:relative; }
+    .cell:active { transform:scale(0.95); }
+    .revealed { background:#ddd; box-shadow:none; }
+    .mine { background:#ff4444 !important; color:#fff; animation:explode 0.5s; }
+    @keyframes explode { 0% { transform:scale(1); } 50% { transform:scale(1.5); } 100% { transform:scale(0); } }
+    .flag { background:#ffaa00; color:#000; }
+    .safe { background:#4caf50; color:#fff; }
+    .num1 { color:#007acc; }
+    .num2 { color:#00a651; }
+    .num3 { color:#ff0000; }
+    .num4 { color:#000099; }
+    .num5 { color:#990000; }
+    .num6 { color:#009999; }
+    .num7 { color:#000000; }
+    .num8 { color:#808080; }
+    button { background:#00d4ff; color:#000; border:none; padding:15px 30px; border-radius:25px; font-size:1.3em; margin:10px; cursor:pointer; box-shadow:0 10px 20px rgba(0,0,0,0.3); transition:0.3s; font-weight:bold; }
+    button:active { transform:scale(0.95); }
+    .level-btn { background:#ffaa00; color:#000; margin:5px; padding:12px 20px; font-size:1.1em; }
+    .modal { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:100; }
+    .modal.hidden { display:none; }
+    .modal h2 { font-size:2em; margin:20px; }
+    .modal p { font-size:1.2em; max-width:80%; }
+    .win { animation:win 1s infinite; }
+    @keyframes win { 0%,100% { transform:scale(1); } 50% { transform:scale(1.1); } }
+  </style>
+</head>
+<body>
+  <h1>💣 Minesweeper</h1>
+  <div class="info">
+    <span class="flags">Flagi: <span id="flags">0</span></span> | 
+    <span id="timer">00:00</span>
+  </div>
+  <div class="grid" id="grid"></div>
+  <button onclick="showInstructions()">📖 Instrukcja</button>
+  <div id="levelBtns">
+    <button class="level-btn" onclick="newGame(9,9,10)">Easy (9x9)</button>
+    <button class="level-btn" onclick="newGame(16,16,40)">Medium (16x16)</button>
+    <button class="level-btn" onclick="newGame(30,16,99)">Hard (30x16)</button>
+  </div>
+
+  <div class="modal" id="instructions">
+    <div>
+      <h2>Jak grać? 🎮</h2>
+      <p><strong>Dotknij pola:</strong> Odsłoń je (jeśli bezpieczne).</p>
+      <p><strong>Przytrzymaj (long press):</strong> Postaw flagę na minę.</p>
+      <p><strong>Cel:</strong> Odsłoń wszystkie bezpieczne pola, nie traf w minę! 💥</p>
+      <p><strong>Poziomy:</strong> Easy (łatwy), Medium, Hard (trudny).</p>
+      <button onclick="hideInstructions()">Rozpocznij grę!</button>
+    </div>
+  </div>
+
+  <div class="modal" id="gameOver">
+    <div>
+      <h2 id="gameOverTitle">💥 PRZEGRANA!</h2>
+      <p id="gameOverText">Trafiłeś w minę!</p>
+      <button onclick="newGame()">Nowa gra</button>
+    </div>
+  </div>
+
+  <script>
+    let board = [];
+    let revealed = [];
+    let flags = [];
+    let mines = 0;
+    let rows, cols, totalMines;
+    let gameOver = false;
+    let startTime, timer;
+    let longPressTimer;
+    const grid = document.getElementById('grid');
+
+    function initBoard(rows, cols, minesCount) {
+      rows = rows; cols = cols; totalMines = minesCount;
+      board = Array(rows).fill().map(() => Array(cols).fill(0));
+      revealed = Array(rows).fill().checkered = Array(rows).fill().map(() => Array(cols).fill(false));
+      flags = Array(rows).fill().map(() => Array(cols).fill(false));
+      gameOver = false;
+      document.getElementById('flags').textContent = totalMines;
+      clearInterval(timer);
+      startTime = null;
+    }
+
+    function placeMines(excludeRow, excludeCol) {
+      let placed = 0;
+      while (placed < totalMines) {
+        let r = Math.floor(Math.random() * rows);
+        let c = Math.floor(Math.random() * cols);
+        if (r !== excludeRow || c !== excludeCol && board[r][c] !== -1) {
+          board[r][c] = -1;
+          placed++;
+        }
+      }
+      for (let i = 0; i < rows; i++) {
+        for (let j = 0; j < cols; j++) {
+          if (board[i][j] === -1) continue;
+          let count = 0;
+          for (let di = -1; di <= 1; di++) {
+            for (let dj = -1; dj <= 1; dj++) {
+              let ni = i + di, nj = j + dj;
+              if (ni >= 0 && ni < rows && nj >= 0 && nj < cols && board[ni][nj] === -1) count++;
+            }
+          }
+          board[i][j] = count;
+        }
+      }
+    }
+
+    function reveal(r, c) {
+      if (r < 0 || r >= rows || c < 0 || c >= cols || revealed[r][c] || flags[r][c]) return;
+      revealed[r][c] = true;
+      if (board[r][c] === -1) {
+        lose();
+        return;
+      }
+      if (board[r][c] === 0) {
+        for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) reveal(r + di, c + dj);
+      }
+      render();
+      checkWin();
+    }
+
+    function checkWin() {
+      let revealedCount = 0;
+      for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) if (revealed[i][j]) revealedCount++;
+      if (revealedCount === rows * cols - totalMines) win();
+    }
+
+    function win() {
+      gameOver = true;
+      document.getElementById('gameOverTitle').textContent = '🎉 WYGRANA!';
+      document.getElementById('gameOverTitle').classList.add('win');
+      document.getElementById('gameOverText').textContent = 'Odsłoniłeś wszystkie pola!';
+      document.getElementById('gameOver').classList.remove('hidden');
+      if (window.Telegram?.WebApp?.HapticFeedback) Telegram.WebApp.HapticFeedback.notificationOccurred('success');
+    }
+
+    function lose() {
+      gameOver = true;
+      document.getElementById('gameOver').classList.remove('hidden');
+      revealAllMines();
+      if (window.Telegram?.WebApp?.HapticFeedback) Telegram.WebApp.HapticFeedback.notificationOccurred('error');
+    }
+
+    function revealAllMines() {
+      for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) if (board[i][j] === -1) revealed[i][j] = true;
+      render();
+    }
+
+    function toggleFlag(r, c) {
+      if (revealed[r][c]) return;
+      flags[r][c] = !flags[r][c];
+      document.getElementById('flags').textContent = totalMines - flags.filter(row => row.filter(f => f).length).reduce((a,b)=>a+b.length,0);
+      render();
+    }
+
+    function render() {
+      grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+      grid.innerHTML = '';
+      for (let i = 0; i < rows; i++) {
+        for (let j = 0; j < cols; j++) {
+          const cell = document.createElement('div');
+          cell.className = 'cell';
+          cell.dataset.row = i;
+          cell.dataset.col = j;
+          if (revealed[i][j]) {
+            cell.classList.add('revealed');
+            if (board[i][j] === -1) {
+              cell.textContent = '💣';
+              cell.classList.add('mine');
+            } else if (board[i][j] > 0) {
+              cell.textContent = board[i][j];
+              cell.classList.add(`num${board[i][j]}`);
+            } else {
+              cell.classList.add('safe');
+            }
+          } else if (flags[i][j]) {
+            cell.textContent = '🚩';
+            cell.classList.add('flag');
+          }
+          grid.appendChild(cell);
+        }
+      }
+    }
+
+    function newGame(rowsParam = 9, colsParam = 9, minesParam = 10) {
+      initBoard(rowsParam, colsParam, minesParam);
+      const firstCell = grid.querySelector('.cell');
+      if (firstCell) reveal(0,0); // Reveal first safe cell
+      placeMines(0,0);
+      render();
+      document.getElementById('levelBtns').style.display = 'none';
+      document.getElementById('gameOver').classList.add('hidden');
+      document.getElementById('instructions').classList.add('hidden');
+      if (startTime === null) {
+        startTime = Date.now();
+        timer = setInterval(updateTimer, 1000);
+      }
+    }
+
+    function updateTimer() {
+      if (startTime) {
+        let elapsed = Math.floor((Date.now() - startTime) / 1000);
+        let mins = Math.floor(elapsed / 60).toString().padStart(2,'0');
+        let secs = (elapsed % 60).toString().padStart(2,'0');
+        document.getElementById('timer').textContent = `${mins}:${secs}`;
+      }
+    }
+
+    // Touch events
+    grid.addEventListener('touchstart', e => {
+      const cell = e.target.closest('.cell');
+      if (!cell || gameOver) return;
+      longPressTimer = setTimeout(() => toggleFlag(parseInt(cell.dataset.row), parseInt(cell.dataset.col)), 500);
+      e.preventDefault();
+    });
+
+    grid.addEventListener('touchend', e => {
+      clearTimeout(longPressTimer);
+      const cell = e.target.closest('.cell');
+      if (!cell || gameOver) return;
+      reveal(parseInt(cell.dataset.row), parseInt(cell.dataset.col));
+    });
+
+    // Mouse for desktop
+    grid.addEventListener('click', e => {
+      const cell = e.target.closest('.cell');
+      if (!cell || gameOver) return;
+      reveal(parseInt(cell.dataset.row), parseInt(cell.dataset.col));
+    });
+
+    grid.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      const cell = e.target.closest('.cell');
+      if (!cell || gameOver) return;
+      toggleFlag(parseInt(cell.dataset.row), parseInt(cell.dataset.col));
+    });
+
+    function showInstructions() {
+      document.getElementById('instructions').classList.remove('hidden');
+    }
+
+    function hideInstructions() {
+      document.getElementById('instructions').classList.add('hidden');
+    }
+
+    // Telegram init
+    if (window.Telegram?.WebApp) {
+      Telegram.WebApp.ready();
+      Telegram.WebApp.expand();
+      Telegram.WebApp.MainButton.setText('Nowa gra').show().onClick(() => newGame());
+    }
+
+    // Start with instructions
+    showInstructions();
+  </script>
+</body>
+</html>
